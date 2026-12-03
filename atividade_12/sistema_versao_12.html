@@ -10,7 +10,12 @@
 body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--ink)}
 header{background:var(--navy);color:#fff;padding:20px 5%;display:flex;justify-content:space-between;align-items:center;gap:12px}
 .brand{font-weight:bold;font-size:20px}.brand span{margin-right:10px}header small{color:#dce4f4}
+[hidden]{display:none!important}
 main{max-width:1000px;width:92%;margin:36px auto}
+.account-bar{display:flex;align-items:center;gap:12px}.account-bar button{background:#fff;color:var(--navy)}
+.login-view{max-width:460px;width:92%;margin:54px auto}
+.login-view .panel{padding:28px}
+.login-view p{color:var(--muted);line-height:1.5}
 .kicker{color:var(--blue);font-size:12px;font-weight:bold;letter-spacing:2px;text-transform:uppercase}
 h1{color:var(--navy);font-size:clamp(27px,4vw,38px);margin:9px 0}
 .intro{color:var(--muted);line-height:1.6;margin-bottom:24px}
@@ -75,13 +80,32 @@ button:disabled{opacity:.5;cursor:not-allowed}
 #notification.show{display:block;animation:appear .25s ease-out}
 #notification strong{display:block;margin-bottom:4px}
 @keyframes appear{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
-@media(max-width:720px){.columns{grid-template-columns:1fr}.availability-filter-controls{grid-template-columns:1fr}header small{display:none}.panel{padding:19px}.reservation{align-items:flex-start}}
+@media(max-width:720px){.columns{grid-template-columns:1fr}.availability-filter-controls{grid-template-columns:1fr}header small{display:none}.panel{padding:19px}.reservation{align-items:flex-start}.account-bar{font-size:13px}}
 </style>
 </head>
 <body>
-<header><div class="brand"><span>📚</span>Biblioteca Conecta</div><small>Espaços para estudar</small></header>
+<header>
+  <div class="brand"><span>📚</span>Biblioteca Conecta</div>
+  <small id="headerSubtitle">Espaços para estudar</small>
+  <div id="accountBar" class="account-bar" hidden><span>Usuário: <strong id="currentUserName"></strong></span><button id="logoutButton" type="button">Trocar usuário</button></div>
+</header>
 <div id="notification" role="status" aria-live="polite"></div>
-<main>
+<section id="loginView" class="login-view">
+  <div class="panel">
+    <div class="kicker">Acesso de demonstração</div>
+    <h1>Entrar na biblioteca</h1>
+    <p>Informe qualquer nome de usuário e use a senha genérica <strong>1234</strong>. Cada usuário terá sua própria lista de reservas, salva neste navegador.</p>
+    <form id="loginForm">
+      <label for="loginUsername">Nome de usuário</label>
+      <input id="loginUsername" type="text" autocomplete="username" placeholder="Digite qualquer usuário" required>
+      <label for="loginPassword">Senha</label>
+      <input id="loginPassword" type="password" autocomplete="current-password" placeholder="1234" required>
+      <button class="primary" type="submit">Entrar</button>
+    </form>
+    <div id="loginMessage" class="result" role="alert" aria-live="polite"></div>
+  </div>
+</section>
+<main id="appContent" hidden>
   <div class="kicker">Reservas de salas</div>
   <h1>Encontre um espaço para estudar</h1>
   <p class="intro">Consulte a disponibilidade da sala, escolha o dia e o horário, confirme sua reserva e troque o horário sem perder a reserva original se a nova opção estiver ocupada.</p>
@@ -124,7 +148,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
       <h2>Como reservar</h2>
       <div class="instruction"><strong>1. Escolha a sala e o dia</strong><p>Selecione uma das três salas e escolha hoje ou uma data futura no calendário.</p></div>
       <div class="instruction"><strong>2. Consulte a disponibilidade</strong><p>Verifique se a sala está livre no dia e horário escolhidos.</p></div>
-      <div class="instruction"><strong>3. Confirme sua reserva</strong><p>Ao confirmar, uma notificação exibirá o nome da sala, a data e o horário reservado.</p></div>
+      <div class="instruction"><strong>3. Confirme sua reserva</strong><p>Ao confirmar, a reserva ficará salva neste navegador e vinculada ao usuário conectado.</p></div>
       <div class="instruction"><strong>4. Troque o horário se precisar</strong><p>Em “Minhas reservas”, escolha um novo dia e horário. A reserva atual só será alterada se a nova opção estiver livre.</p></div>
       <div class="instruction"><strong>5. Cancele se precisar</strong><p>Na lista “Minhas reservas”, use o botão de cancelamento para liberar o horário.</p></div>
       <div class="history"><h3>Atividade recente</h3><div id="historyList" class="muted">Suas consultas e alterações aparecerão aqui.</div></div>
@@ -168,13 +192,25 @@ button:disabled{opacity:.5;cursor:not-allowed}
 <footer>Biblioteca Conecta • Reservas de salas de estudo</footer>
 <script>
 (function(){
+  const reservationsStorageKey = "bibliotecaConecta.reservations.v1";
+  const currentUserStorageKey = "bibliotecaConecta.currentUser";
   const rooms = {
     sala1: { name: "Sala 1 — Estudo em grupo", capacity: "Capacidade: até 6 estudantes" },
     sala2: { name: "Sala 2 — Estudo individual", capacity: "Capacidade: até 2 estudantes" },
     sala3: { name: "Sala 3 — Estudo colaborativo", capacity: "Capacidade: até 8 estudantes" }
   };
   const initiallyReserved = [];
-  const userReservations = [];
+  const storedReservations = localStorage.getItem(reservationsStorageKey);
+  const userReservations = storedReservations ? JSON.parse(storedReservations) : [];
+  const loginForm = document.getElementById("loginForm");
+  const loginUsername = document.getElementById("loginUsername");
+  const loginPassword = document.getElementById("loginPassword");
+  const loginMessage = document.getElementById("loginMessage");
+  const loginView = document.getElementById("loginView");
+  const appContent = document.getElementById("appContent");
+  const accountBar = document.getElementById("accountBar");
+  const currentUserName = document.getElementById("currentUserName");
+  const logoutButton = document.getElementById("logoutButton");
   const form = document.getElementById("bookingForm");
   const roomSelect = document.getElementById("room");
   const roomInfo = document.getElementById("roomInfo");
@@ -200,7 +236,55 @@ button:disabled{opacity:.5;cursor:not-allowed}
   const availableTimes = ["09:00","10:00","11:00"];
   let pending = null;
   let notificationTimer = null;
+  let currentUser = null;
   const notifiedReservations = new Set();
+
+  function userKey(name){ return name.trim().toLocaleLowerCase("pt-BR"); }
+  function saveReservations(){ localStorage.setItem(reservationsStorageKey,JSON.stringify(userReservations)); }
+  function showApp(user){
+    currentUser=user;
+    currentUserName.textContent=user.name;
+    accountBar.hidden=false;
+    loginView.hidden=true;
+    appContent.hidden=false;
+    studentInput.value=user.name;
+    renderReservations();
+  }
+  function logOut(){
+    currentUser=null;
+    sessionStorage.removeItem(currentUserStorageKey);
+    pending=null;
+    availabilityActions.classList.remove("show");
+    message.className="result";
+    message.textContent="";
+    historyList.textContent="Suas consultas e alterações aparecerão aqui.";
+    historyList.classList.add("muted");
+    appContent.hidden=true;
+    accountBar.hidden=true;
+    loginView.hidden=false;
+    loginPassword.value="";
+    loginUsername.focus();
+  }
+  loginForm.addEventListener("submit",event=>{
+    event.preventDefault();
+    const name=loginUsername.value.trim();
+    if(!name){
+      loginMessage.className="result error";
+      loginMessage.textContent="Informe um nome de usuário.";
+      return;
+    }
+    if(loginPassword.value!=="1234"){
+      loginMessage.className="result error";
+      loginMessage.textContent="Senha incorreta. Para esta demonstração, use 1234.";
+      return;
+    }
+    const user={name,key:userKey(name)};
+    sessionStorage.setItem(currentUserStorageKey,name);
+    loginMessage.className="result";
+    loginMessage.textContent="";
+    showApp(user);
+  });
+  logoutButton.addEventListener("click",logOut);
 
   function activateTab(tab, moveFocus){
     const showReservations=tab===reservationsTab;
@@ -318,7 +402,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
   function updateReminders(){
     reminderList.innerHTML="";
     const upcoming=userReservations.filter(item=>{
-      if(!item.active)return false;
+      if(!item.active || !currentUser || item.ownerKey!==currentUser.key)return false;
       const remaining=(getReservationStart(item)-new Date())/60000;
       return remaining>0 && remaining<=30;
     }).sort((a,b)=>getReservationStart(a)-getReservationStart(b));
@@ -356,7 +440,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
   function renderReservations(){
     renderSchedule();
     reservationList.innerHTML = "";
-    const active = userReservations.filter(item=>item.active).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+    const active = userReservations.filter(item=>item.active && currentUser && item.ownerKey===currentUser.key).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
     if(active.length===0){
       const empty=document.createElement("p");
       empty.className="muted";
@@ -434,6 +518,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
         }
         item.date=date;
         item.time=time;
+        saveReservations();
         addHistory(item.name,item.roomId,item.date,item.time,"Alterada");
         renderReservations();
         showChangeNotification(item);
@@ -478,17 +563,19 @@ button:disabled{opacity:.5;cursor:not-allowed}
       message.textContent="Este horário acabou de ser ocupado. A reserva não foi confirmada.";
       availabilityActions.classList.remove("show"); pending=null; return;
     }
-    const reservation={id:Date.now()+Math.random(),roomId:pending.roomId,name:pending.name,date:pending.date,time:pending.time,active:true};
+    const reservation={id:Date.now()+Math.random(),ownerKey:currentUser.key,roomId:pending.roomId,name:pending.name,date:pending.date,time:pending.time,active:true};
     userReservations.push(reservation);
+    saveReservations();
     message.className="result success";
     message.textContent="Reserva confirmada para "+formatDate(reservation.date)+" às "+reservation.time+" — "+getRoomName(reservation.roomId)+".";
     addHistory(reservation.name,reservation.roomId,reservation.date,reservation.time,"Confirmada");
     availabilityActions.classList.remove("show"); pending=null; renderReservations(); showNotification(reservation);
   });
   function cancelReservation(id){
-    const reservation=userReservations.find(item=>item.id===id && item.active);
+    const reservation=userReservations.find(item=>item.id===id && item.active && currentUser && item.ownerKey===currentUser.key);
     if(!reservation)return;
     reservation.active=false;
+    saveReservations();
     message.className="result success";
     message.textContent="Reserva cancelada. O horário "+reservation.time+" de "+getRoomName(reservation.roomId)+" em "+formatDate(reservation.date)+" foi liberado.";
     addHistory(reservation.name,reservation.roomId,reservation.date,reservation.time,"Cancelada");
@@ -520,7 +607,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
   scheduleDate.value=todayISO();
   updateRoomInfo();
   renderSchedule();
-  renderReservations();
+  const savedUser=sessionStorage.getItem(currentUserStorageKey);
+  if(savedUser)showApp({name:savedUser,key:userKey(savedUser)});
   setInterval(updateReminders,30000);
 })();
 </script>
